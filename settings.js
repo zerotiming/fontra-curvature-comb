@@ -1,10 +1,10 @@
 // Persistent settings for the Curvature Comb plugin. Pure logic, no DOM
 // dependencies, so it can be unit-tested with plain Node.
 
-export const STORAGE_KEY = "fontra-curvature-comb.settings.v1";
+export const STORAGE_KEY = "fontra-curvature-comb.settings.v2";
 
 export const SETTING_LIMITS = Object.freeze({
-  combScale: Object.freeze({ min: 0.05, max: 10 }),
+  combScale: Object.freeze({ min: 0.005, max: 1 }),
   samples: Object.freeze({ min: 2, max: 200 }),
   opacity: Object.freeze({ min: 0, max: 1 }),
 });
@@ -58,7 +58,7 @@ export function normalizeHexColor(value) {
   return "#" + hex.toUpperCase();
 }
 
-/** Hex color plus alpha as a CSS rgba() string for canvas gradients. */
+/** Hex color plus alpha as a CSS rgba() string for canvas strokes. */
 export function hexToRgba(hex, alpha = 1) {
   const normalized = normalizeHexColor(hex) || "#000000";
   const r = parseInt(normalized.slice(1, 3), 16);
@@ -68,33 +68,16 @@ export function hexToRgba(hex, alpha = 1) {
   return `rgba(${r}, ${g}, ${b}, ${roundTo(a, 4)})`;
 }
 
-/**
- * Default settings. The gradient defaults to a horizontal axis across half
- * the em: from the origin (0, 0) to (0.5 UPM, 0).
- */
-export function defaultSettings(unitsPerEm = 1000) {
-  const upm = positiveOr(unitsPerEm, 1000);
+/** Default settings. Color runs from low to high absolute curvature. */
+export function defaultSettings(_unitsPerEm = 1000) {
   return Object.freeze({
-    combScale: 1,
+    combScale: 0.1,
     samples: 20,
     opacity: 0.9,
     showEnvelope: true,
     showRibs: true,
-    absoluteCurvature: false,
-    gradientStart: Object.freeze({ x: 0, y: 0 }),
-    gradientEnd: Object.freeze({ x: Math.round(upm * 0.5), y: 0 }),
     startColor: DEFAULT_COLORS.start,
     endColor: DEFAULT_COLORS.end,
-    showGradientAxis: false,
-  });
-}
-
-function sanitizePoint(point, fallback, unitsPerEm) {
-  const maxAbs = unitsPerEm * 100;
-  const source = point && typeof point === "object" ? point : fallback;
-  return Object.freeze({
-    x: roundTo(clamp(toFiniteNumber(source.x, fallback.x), -maxAbs, maxAbs), 2),
-    y: roundTo(clamp(toFiniteNumber(source.y, fallback.y), -maxAbs, maxAbs), 2),
   });
 }
 
@@ -103,9 +86,8 @@ function sanitizePoint(point, fallback, unitsPerEm) {
  * object. Unknown keys are dropped, invalid values fall back to defaults or
  * are clamped into range.
  */
-export function sanitizeSettings(raw, unitsPerEm = 1000) {
-  const upm = positiveOr(unitsPerEm, 1000);
-  const defaults = defaultSettings(upm);
+export function sanitizeSettings(raw, _unitsPerEm = 1000) {
+  const defaults = defaultSettings();
   const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 
   const combScale = clamp(
@@ -132,12 +114,8 @@ export function sanitizeSettings(raw, unitsPerEm = 1000) {
     opacity,
     showEnvelope: boolOr(src.showEnvelope, defaults.showEnvelope),
     showRibs: boolOr(src.showRibs, defaults.showRibs),
-    absoluteCurvature: boolOr(src.absoluteCurvature, defaults.absoluteCurvature),
-    gradientStart: sanitizePoint(src.gradientStart, defaults.gradientStart, upm),
-    gradientEnd: sanitizePoint(src.gradientEnd, defaults.gradientEnd, upm),
     startColor: normalizeHexColor(src.startColor) || defaults.startColor,
     endColor: normalizeHexColor(src.endColor) || defaults.endColor,
-    showGradientAxis: boolOr(src.showGradientAxis, defaults.showGradientAxis),
   });
 }
 
@@ -207,12 +185,6 @@ export class SettingsStore {
       return this._settings;
     }
     const merged = { ...this._settings, ...patch };
-    // Allow partial point updates: set({gradientStart: {x: 10}}) keeps y.
-    for (const key of ["gradientStart", "gradientEnd"]) {
-      if (patch[key] && typeof patch[key] === "object") {
-        merged[key] = { ...this._settings[key], ...patch[key] };
-      }
-    }
     const next = sanitizeSettings(merged, this.unitsPerEm);
     if (JSON.stringify(next) === JSON.stringify(this._settings)) {
       return this._settings;

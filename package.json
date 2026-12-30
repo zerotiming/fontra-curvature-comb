@@ -1,7 +1,7 @@
 {
   "name": "fontra-curvature-comb",
-  "version": "1.0.0",
-  "description": "Fontra editor plugin: curvature comb with a plane-space linear gradient",
+  "version": "1.1.0",
+  "description": "Fontra editor plugin: outward curvature comb colored by curvature value",
   "type": "module",
   "private": true,
   "license": "MIT",

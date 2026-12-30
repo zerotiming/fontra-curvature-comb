@@ -3,8 +3,7 @@
 
 // Curvature has units of 1/font-unit. Multiplying it by this factor (times
 // UPM² and the user's scale setting) turns it into a comb height in font units.
-// The default makes a curve with a radius of 20% of the UPM produce a comb of
-// about 10% of the UPM.
+// Scale is intentionally conservative; 0.1 is the usual starting point.
 export const DEFAULT_CURVATURE_SCALE = 0.02;
 
 const SPEED2_EPSILON = 1e-18;
@@ -211,7 +210,26 @@ export function curvatureAt(segment, t) {
   };
 }
 
-/** Convert the user's comb scale (1 = default) into a curvature factor. */
+/** Approximate signed area of a closed contour, used to orient ribs outside. */
+export function contourSignedArea(segments, samplesPerSegment = 16) {
+  const points = [];
+  for (const segment of segments || []) {
+    for (let i = 0; i < samplesPerSegment; i++) {
+      const p = evaluateSegment(segment, i / samplesPerSegment);
+      points.push({ x: p.x, y: p.y });
+    }
+  }
+  if (points.length < 3) return 0;
+  let twiceArea = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    twiceArea += a.x * b.y - b.x * a.y;
+  }
+  return twiceArea / 2;
+}
+
+/** Convert the user's comb scale into a curvature factor. */
 export function curvatureFactor(combScale, unitsPerEm = 1000) {
   const upm = positiveOr(unitsPerEm, 1000);
   const scale = positiveOr(combScale, 1);
@@ -238,14 +256,14 @@ export function sampleCombSegment(segment, options = {}) {
     samples = 20,
     curvatureScale = 1,
     maxRibLength = Infinity,
-    mode = "signed",
+    outwardSign = 1,
   } = options;
 
   const count = Math.max(1, Math.round(samples));
   const scale = Number.isFinite(curvatureScale) ? curvatureScale : 1;
   const maxLength =
     Number.isFinite(maxRibLength) && maxRibLength > 0 ? maxRibLength : Infinity;
-  const absolute = mode === "absolute";
+  const side = outwardSign < 0 ? -1 : 1;
 
   const envelope = [];
   const ribs = [];
@@ -253,24 +271,17 @@ export function sampleCombSegment(segment, options = {}) {
   for (let i = 0; i <= count; i++) {
     const t = i / count;
     const sample = curvatureAt(segment, t);
-    let offset = sample.kappa * scale;
-    if (absolute) {
-      offset = Math.abs(offset);
-      if (offset > maxLength) offset = maxLength;
-    } else if (offset > maxLength) {
-      offset = maxLength;
-    } else if (offset < -maxLength) {
-      offset = -maxLength;
-    }
+    let offset = Math.abs(sample.kappa * scale) * side;
+    if (Math.abs(offset) > maxLength) offset = Math.sign(offset) * maxLength;
 
     const base = { x: sample.x, y: sample.y };
     const tip = {
       x: sample.x + sample.nx * offset,
       y: sample.y + sample.ny * offset,
     };
-    envelope.push(tip);
+    envelope.push({ ...tip, kappa: Math.abs(sample.kappa) });
     if (Math.abs(offset) > 1e-9 && sample.speed > 0) {
-      ribs.push({ base, tip, kappa: sample.kappa, t });
+      ribs.push({ base, tip, kappa: Math.abs(sample.kappa), t });
     }
   }
 
@@ -295,97 +306,4 @@ export function buildComb(segments, options = {}) {
     ribs.push(...sampled.ribs);
   }
   return { envelopes, ribs };
-}
-
-// --- Gradient plane helpers -------------------------------------------------
-
-/**
- * Project a point onto the gradient axis start→end. Returns a value clamped
- * to [0, 1], where 0 is the start color and 1 is the end color. This mirrors
- * how canvas linear gradients paint, and is handy for tests and previews.
- */
-export function gradientT(point, start, end) {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const length2 = dx * dx + dy * dy;
-  if (!(length2 > 1e-12)) {
-    return 1;
-  }
-  const t = ((point.x - start.x) * dx + (point.y - start.y) * dy) / length2;
-  return Math.max(0, Math.min(1, t));
-}
-
-/** Return the gradient endpoint positions fitted to a glyph bounds rectangle. */
-export function gradientPointsForBounds(bounds, mode = "horizontal") {
-  const { xMin, yMin, xMax, yMax } = bounds;
-  const cx = (xMin + xMax) / 2;
-  const cy = (yMin + yMax) / 2;
-  switch (mode) {
-    case "vertical":
-      return {
-        start: { x: roundTo(cx, 1), y: roundTo(yMin, 1) },
-        end: { x: roundTo(cx, 1), y: roundTo(yMax, 1) },
-      };
-    case "diagonal":
-      return {
-        start: { x: roundTo(xMin, 1), y: roundTo(yMin, 1) },
-        end: { x: roundTo(xMax, 1), y: roundTo(yMax, 1) },
-      };
-    case "diagonal-down":
-      return {
-        start: { x: roundTo(xMin, 1), y: roundTo(yMax, 1) },
-        end: { x: roundTo(xMax, 1), y: roundTo(yMin, 1) },
-      };
-    case "horizontal":
-    default:
-      return {
-        start: { x: roundTo(xMin, 1), y: roundTo(cy, 1) },
-        end: { x: roundTo(xMax, 1), y: roundTo(cy, 1) },
-      };
-  }
-}
-
-function roundTo(value, decimals = 0) {
-  const f = 10 ** decimals;
-  return Math.round(value * f) / f;
-}
-
-/** Which gradient handle (if any) is within hitRadius of point? */
-export function hitTestGradientHandle(point, start, end, hitRadius) {
-  if (!point) {
-    return null;
-  }
-  const dStart = Math.hypot(point.x - start.x, point.y - start.y);
-  const dEnd = Math.hypot(point.x - end.x, point.y - end.y);
-  const nearest = Math.min(dStart, dEnd);
-  if (nearest > hitRadius) {
-    return null;
-  }
-  return dStart <= dEnd ? "start" : "end";
-}
-
-/**
- * Move one gradient endpoint. The other endpoint stays fixed. With
- * `constrain` (Shift), the moving endpoint is placed at the same distance
- * from the fixed endpoint, snapped to the nearest 45° direction.
- */
-export function moveGradientEndpoint(start, end, handle, point, constrain = false) {
-  let moving = copyPoint(point);
-  const fixed = handle === "start" ? end : start;
-  if (constrain) {
-    const dx = moving.x - fixed.x;
-    const dy = moving.y - fixed.y;
-    const length = Math.hypot(dx, dy);
-    if (length > 1e-9) {
-      const step = Math.PI / 4;
-      const angle = Math.round(Math.atan2(dy, dx) / step) * step;
-      moving = {
-        x: fixed.x + Math.cos(angle) * length,
-        y: fixed.y + Math.sin(angle) * length,
-      };
-    }
-  }
-  return handle === "start"
-    ? { start: moving, end: copyPoint(end) }
-    : { start: copyPoint(start), end: moving };
 }
