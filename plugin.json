@@ -1,0 +1,24 @@
+{
+  "name": "Curvature Comb",
+  "description": "Draws a curvature comb on the glyph being edited, colored by a linear gradient defined by two points (A and B) in the glyph plane.",
+  "version": "1.0.0",
+  "license": "MIT",
+  "minimum-fontra-version": "2026.12.0",
+  "keywords": [
+    "curvature",
+    "comb",
+    "curvature comb",
+    "bezier",
+    "curves",
+    "gradient",
+    "visualization"
+  ],
+  "made-with-ai-assistance": true,
+  "entry-points": [
+    {
+      "type": "editor",
+      "script": "init.js",
+      "function": "init"
+    }
+  ]
+}
