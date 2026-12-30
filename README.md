@@ -6,7 +6,7 @@ A [Fontra](https://fontra.xyz/) glyph editor plugin that draws a curvature comb 
 
 In Fontra, open **Fontra → Plugin Manager → +**, enter `zerotiming/fontra-curvature-comb`, then reload the editor when prompted. This uses the latest tagged release through jsDelivr. Fontra 2026.12.0 or newer is required.
 
-To pin a release, enter `https://cdn.jsdelivr.net/gh/zerotiming/fontra-curvature-comb@v1.1.0`. The GitHub page URL itself is not a plugin address.
+To pin a release, enter `https://cdn.jsdelivr.net/gh/zerotiming/fontra-curvature-comb@v1.1.1`. The GitHub page URL itself is not a plugin address.
 
 ## Use
 
